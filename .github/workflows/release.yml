@@ -27,7 +27,7 @@ jobs:
       - name: Stage sam2_ncnn.dll into resources
         shell: pwsh
         run: |
-          $zip = "dist-v0.2.2-vulkan.zip"
+          $zip = "dist-v0.3.0-vulkan.zip"
           curl.exe -L --retry 3 --fail -o $zip "https://gitee.com/mashiro_F/libsam2_ncnn/releases/download/v0.2.2/$zip"
           if ($LASTEXITCODE -ne 0) { throw "dist zip download failed" }
           Expand-Archive -Path $zip -DestinationPath "dist-zip" -Force

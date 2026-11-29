@@ -24,7 +24,7 @@ import (
 // Download sources. The dist zip carries the Vulkan-capable sam2_ncnn.dll;
 // the ModelScope repo mirrors the converted ncnn model sets.
 var (
-	distZipURL   = "https://gitee.com/mashiro_F/libsam2_ncnn/releases/download/v0.2.2/dist-v0.2.2-vulkan.zip"
+	distZipURL   = "https://gitee.com/mashiro_F/libsam2_ncnn/releases/download/v0.2.2/dist-v0.3.0-vulkan.zip"
 	modelBaseURL = "https://modelscope.cn/models/xxx32qw/SAM2-NCNN/resolve/master/sam2.1-small"
 )
 
