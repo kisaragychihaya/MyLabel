@@ -3,6 +3,9 @@ package app
 import (
 	"context"
 	"errors"
+	"image"
+	"image/color"
+	"image/draw"
 	"math"
 	"os"
 	"path/filepath"
@@ -792,37 +795,69 @@ func union(m, other []float32) []float32 {
 	return out
 }
 
-// TestAIDrawsPoints: the collected points are painted on the canvas as accent
-// crosses, inside the canvas's single Draw callback (docs/phase7-design.md §7).
+// TestAIDrawsPoints: the collected points are painted on the canvas as
+// crosses in the inverse of the image pixel behind them
+// (docs/phase7-design.md §7): black background gives a white cross, white
+// gives black, and with no sampling image the theme accent is the fallback.
 func TestAIDrawsPoints(t *testing.T) {
 	a, tt, theme := stripRig(t)
 	a.sam = aiTestClient()
-	a.aiPoints = []Point{{X: 400, Y: 300}}
-	tt.Frame()
-
-	cv := canvasBounds(t, tt)
-	frame := tt.Image()
 	// The mark is 6 DIP long on each side of the point, whatever the zoom; the
 	// samples stay inside that arm, off its antialiased end.
 	arm := float64(aiCrossDIP - 2)
-	ink := 0
-	for _, d := range []Point{{X: 0, Y: 0}, {X: -arm, Y: 0}, {X: arm, Y: 0}, {X: 0, Y: -arm}, {X: 0, Y: arm}} {
-		x, y := screenOf(cv, a, Point{X: 400 + d.X, Y: 300 + d.Y})
-		if closeColor(atPixel(frame, x, y), theme.Accent, 60) {
-			ink++
+	deltas := []Point{{X: 0, Y: 0}, {X: -arm, Y: 0}, {X: arm, Y: 0}, {X: 0, Y: -arm}, {X: 0, Y: arm}}
+	samples := func(frame *image.RGBA, cv ui.Rect) []color.RGBA {
+		out := make([]color.RGBA, 0, len(deltas))
+		for _, d := range deltas {
+			x, y := screenOf(cv, a, Point{X: 400 + d.X, Y: 300 + d.Y})
+			out = append(out, atPixel(frame, x, y))
 		}
+		return out
 	}
-	if ink < 3 {
-		t.Errorf("点 (400,300) 处的十字只有 %d/5 个采样点是强调色 %v", ink, theme.Accent)
+	match := func(pts []color.RGBA, ok func(color.RGBA) bool) int {
+		n := 0
+		for _, c := range pts {
+			if ok(c) {
+				n++
+			}
+		}
+		return n
 	}
+	cv := canvasBounds(t, tt)
+
+	a.sampleImg = solidSampler(800, 600, color.RGBA{A: 0xff})
+	a.aiPoints = []Point{{X: 400, Y: 300}}
+	tt.Frame()
+	if n := match(samples(tt.Image(), cv), whiteish); n < 3 {
+		t.Errorf("黑底上 (400,300) 处的十字只有 %d/5 个采样点是反色白", n)
+	}
+
+	a.sampleImg = solidSampler(800, 600, color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
+	tt.Frame()
+	if n := match(samples(tt.Image(), cv), blackish); n < 3 {
+		t.Errorf("白底上 (400,300) 处的十字只有 %d/5 个采样点是反色黑", n)
+	}
+
+	a.sampleImg = nil
+	tt.Frame()
+	if n := match(samples(tt.Image(), cv), func(c color.RGBA) bool { return closeColor(c, theme.Accent, 60) }); n < 3 {
+		t.Errorf("无采样图时 (400,300) 处的十字只有 %d/5 个采样点是回退强调色 %v", n, theme.Accent)
+	}
+
 	// A frame without points paints nothing there: the image's own pixels show.
 	a.aiPoints = nil
 	tt.Frame()
-	frame = tt.Image()
 	x, y := screenOf(cv, a, Point{X: 404, Y: 300})
-	if closeColor(atPixel(frame, x, y), theme.Accent, 60) {
+	if closeColor(atPixel(tt.Image(), x, y), theme.Accent, 60) {
 		t.Errorf("清空点后十字仍在 (%v,%v)", x, y)
 	}
+}
+
+// solidSampler is a uniformly colored App.sampleImg for the drawing tests.
+func solidSampler(w, h int, c color.RGBA) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(img, img.Bounds(), image.NewUniform(c), image.Point{}, draw.Src)
+	return img
 }
 
 // TestAIIconsPaint: both AI icons parse as 24×24 outlines with nothing the

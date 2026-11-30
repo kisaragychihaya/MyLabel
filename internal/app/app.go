@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"image"
 	"math"
 	"os"
 	"path/filepath"
@@ -58,6 +59,11 @@ type App struct {
 	bmp        *ui.Bitmap
 	tiled      *TiledImage
 	imgW, imgH float64
+	// sampleImg is a small (≤ samplerMaxSide) copy of the loaded image kept
+	// for per-pixel background sampling: the AI tool's point crosses paint in
+	// the inverse of the pixel behind them. Nil when the load could not
+	// produce one; the crosses then fall back to the theme accent color.
+	sampleImg *image.RGBA
 
 	// viewport: pan is screen-space offset, zoom scales image pixels to DIP
 	zoom float64
@@ -490,6 +496,7 @@ func (a *App) openDir(dir string) {
 	a.clearSelection()
 	a.bmp = nil
 	a.tiled = nil
+	a.sampleImg = nil
 	a.zoom = 1
 	a.panX, a.panY = 0, 0
 	a.mode = ModeIdle

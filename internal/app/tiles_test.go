@@ -51,7 +51,7 @@ func TestNeedTiles(t *testing.T) {
 
 func TestTiledImageSingleTile(t *testing.T) {
 	data := testJPEG(t, 100, 50, color.RGBA{200, 30, 30, 255})
-	tiled, err := newTiledImage(data, 100, 50)
+	tiled, _, err := newTiledImage(data, 100, 50)
 	if err != nil {
 		t.Fatalf("newTiledImage: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestTiledImageGrid(t *testing.T) {
 	// Two columns and two rows, both trailing tiles smaller than tileSize.
 	const w, h = 2100, 2050
 	data := testJPEG(t, w, h, color.RGBA{30, 120, 200, 255})
-	tiled, err := newTiledImage(data, w, h)
+	tiled, _, err := newTiledImage(data, w, h)
 	if err != nil {
 		t.Fatalf("newTiledImage: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestTiledImageGrid(t *testing.T) {
 }
 
 func TestTiledImageBadData(t *testing.T) {
-	if tiled, err := newTiledImage([]byte("not an image"), 10000, 10000); err == nil {
+	if tiled, _, err := newTiledImage([]byte("not an image"), 10000, 10000); err == nil {
 		t.Errorf("损坏数据应返回错误，得到 %+v", tiled)
 	}
 }
@@ -130,7 +130,7 @@ func TestTiledImageBadData(t *testing.T) {
 func TestTiledImageDraw(t *testing.T) {
 	const w, h = 2100, 2050
 	data := testJPEG(t, w, h, color.RGBA{220, 20, 20, 255})
-	tiled, err := newTiledImage(data, w, h)
+	tiled, _, err := newTiledImage(data, w, h)
 	if err != nil {
 		t.Fatalf("newTiledImage: %v", err)
 	}

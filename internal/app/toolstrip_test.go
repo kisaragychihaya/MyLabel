@@ -532,3 +532,124 @@ func TestToolStripLabels(t *testing.T) {
 		keys[spec.key] = true
 	}
 }
+
+// TestResizeCursorStates: hovering a resize handle or edge of the sole
+// selection (about to resize) and dragging one (resizing) report the matching
+// double-arrow system cursor; the rotate handle, empty canvas, a move drag,
+// other tools and Space-pan do not (docs/phase6-design.md §6.2).
+func TestResizeCursorStates(t *testing.T) {
+	a := New()
+	a.dir = "ws"
+	a.categories = defaultCategoryList()
+	a.images = []ImageInfo{{Path: "s1", Name: "s1.png", Width: 800, Height: 600}}
+	a.selImg, a.loaded = 0, 0
+	a.bmp = markerImage()
+	a.imgW, a.imgH = 800, 600
+	a.images[0].Anns = []Ann{{ID: "r1", Cat: 0, Kind: KindRect, CX: 400, CY: 300, W: 200, H: 100}}
+	a.selectOnly(0)
+
+	// 预备调整大小：悬停 R 手柄 / T 边缘 / TL 角。
+	for _, tc := range []struct {
+		name string
+		at   Point
+		want ui.Cursor
+	}{
+		{"R 手柄", Point{500, 300}, ui.CursorResizeEW},
+		{"T 边缘", Point{400, 250}, ui.CursorResizeNS},
+		{"TL 角", Point{300, 250}, ui.CursorResizeNWSE},
+	} {
+		a.mode, a.hasHover, a.hover = ModeIdle, true, tc.at
+		if got, ok := a.resizeCursor(); !ok || got != tc.want {
+			t.Errorf("%s: resizeCursor = (%v,%v)，期望 (%v,true)", tc.name, got, ok, tc.want)
+		}
+	}
+
+	// 正在调整大小：ModeHandle 拖拽 R 手柄；指针已离开手柄也保持箭头。
+	a.mode = ModeHandle
+	a.drag = dragState{annIndex: 0, handle: 5}
+	a.hasHover, a.hover = false, Point{}
+	if got, ok := a.resizeCursor(); !ok || got != ui.CursorResizeEW {
+		t.Errorf("拖拽 R 手柄: resizeCursor = (%v,%v)，期望 (%v,true)", got, ok, ui.CursorResizeEW)
+	}
+
+	// 排除项：旋转手柄、空白悬停、移动拖拽、其他工具、Space 平移。
+	a.mode, a.drag = ModeIdle, dragState{}
+	a.hasHover = true
+	a.hover = Point{400, 300 - 50 - handleRotateOffsetDIP} // 旋转旋钮（zoom 1）
+	if got, ok := a.resizeCursor(); ok {
+		t.Errorf("悬停旋转手柄: resizeCursor = (%v,true)，期望 false", got)
+	}
+	a.hover = Point{700, 500} // 空白
+	if got, ok := a.resizeCursor(); ok {
+		t.Errorf("悬停空白: resizeCursor = (%v,true)，期望 false", got)
+	}
+	a.hover = Point{500, 300}
+	a.mode = ModeMove // 移动拖拽中经过手柄
+	if got, ok := a.resizeCursor(); ok {
+		t.Errorf("移动拖拽中: resizeCursor = (%v,true)，期望 false", got)
+	}
+	a.mode = ModeIdle
+	a.tool = ToolRect
+	if got, ok := a.resizeCursor(); ok {
+		t.Errorf("创建工具: resizeCursor = (%v,true)，期望 false", got)
+	}
+	a.tool = ToolSelect
+	a.spacePan = true
+	if got, ok := a.resizeCursor(); ok {
+		t.Errorf("Space 平移: resizeCursor = (%v,true)，期望 false", got)
+	}
+	a.spacePan = false
+
+	// pointerCursor：无 resize 态回落工具光标，预备态给出箭头。
+	a.hasHover = false // 指针不在手柄上
+	if got := a.pointerCursor(); got != ui.CursorDefault {
+		t.Errorf("空闲 pointerCursor = %v，期望 %v", got, ui.CursorDefault)
+	}
+	a.hasHover, a.hover = true, Point{500, 300}
+	if got := a.pointerCursor(); got != ui.CursorResizeEW {
+		t.Errorf("预备态 pointerCursor = %v，期望 %v", got, ui.CursorResizeEW)
+	}
+}
+
+// TestResizeCursorFollowsPointer: the engine applies a frame's cursor at
+// build time and rebuilds only what a handler takes, so the pointer tool must
+// claim idle moves for the hover-followed arrow to track the pointer: over a
+// handle it shows the double arrow, off it the default returns, a resize drag
+// keeps the arrow, and the release back on empty canvas restores the default
+// (docs/phase6-design.md §6.2).
+func TestResizeCursorFollowsPointer(t *testing.T) {
+	a, tt, _ := stripRig(t)
+	a.images[0].Anns = []Ann{{ID: "r1", Cat: 0, Kind: KindRect, CX: 400, CY: 300, W: 200, H: 100}}
+	a.selectOnly(0)
+	tt.Frame()
+	cv := canvasBounds(t, tt)
+	at := func(p Point) (float32, float32) { return cv.X + float32(p.X), cv.Y + float32(p.Y) }
+
+	// 预备态：移入 R 手柄出 ↔，移开回默认。
+	x, y := at(Point{500, 300})
+	tt.Move(x, y)
+	if got := tt.Cursor(); got != ui.CursorResizeEW {
+		t.Errorf("悬停 R 手柄: cursor = %v，期望 %v", got, ui.CursorResizeEW)
+	}
+	x, y = at(Point{700, 500})
+	tt.Move(x, y)
+	if got := tt.Cursor(); got != ui.CursorDefault {
+		t.Errorf("离开手柄: cursor = %v，期望 %v", got, ui.CursorDefault)
+	}
+
+	// 正在调整：从 R 手柄按下拖到空白处，期间保持 ↔；释放后回默认。
+	x, y = at(Point{500, 300})
+	tt.Press(x, y)
+	x, y = at(Point{600, 400})
+	tt.Move(x, y)
+	if got := tt.Cursor(); got != ui.CursorResizeEW {
+		t.Errorf("拖拽中: cursor = %v，期望 %v", got, ui.CursorResizeEW)
+	}
+	tt.Release(x, y)
+	if got := tt.Cursor(); got != ui.CursorDefault {
+		t.Errorf("释放后: cursor = %v，期望 %v", got, ui.CursorDefault)
+	}
+	if a.mode != ModeIdle {
+		t.Errorf("释放后 mode = %v，期望 ModeIdle", a.mode)
+	}
+}

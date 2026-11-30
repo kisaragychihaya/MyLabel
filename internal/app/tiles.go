@@ -11,8 +11,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	_ "golang.org/x/image/bmp"  // image.Decode in newTiledImage
-	_ "golang.org/x/image/webp" // image.Decode in newTiledImage
+	_ "golang.org/x/image/bmp"  // image.Decode in newTiledImage/newSampleImage
+	_ "golang.org/x/image/webp" // image.Decode in newTiledImage/newSampleImage
+	xdraw "golang.org/x/image/draw" // ApproxBiLinear in newSampleImage
 
 	"mylabel/locales"
 )
@@ -26,6 +27,10 @@ const (
 	// overviewMaxSide is the longest side of the whole-image overview bitmap
 	// used when the image is zoomed far out.
 	overviewMaxSide = 2048
+	// samplerMaxSide caps the background-sampling copy of the loaded image
+	// (sampleImg): color sampling needs no resolution, and uncapped the copy
+	// would double the memory of a sub-threshold large image.
+	samplerMaxSide = 1024
 )
 
 // needTiles reports whether an image of size w x h must be drawn tiled.
@@ -65,10 +70,13 @@ type TiledImage struct {
 // offer. Each tile is copied into its own image.RGBA, which ui.NewBitmap
 // adopts without another copy. EXIF orientation is not applied here, so a
 // rotated huge photo would be tiled unrotated (design §11).
-func newTiledImage(data []byte, w, h int) (*TiledImage, error) {
+//
+// The decoded image is also returned: callers keep a downscaled copy for
+// pixel sampling without paying a second decode.
+func newTiledImage(data []byte, w, h int) (*TiledImage, image.Image, error) {
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	b := img.Bounds()
 	if w <= 0 || h <= 0 {
@@ -100,7 +108,7 @@ func newTiledImage(data []byte, w, h int) (*TiledImage, error) {
 	if ov, err := ui.DecodeBitmapScaled(data, overviewMaxSide); err == nil {
 		t.Overview = ov
 	}
-	return t, nil
+	return t, img, nil
 }
 
 // Draw renders the visible tiles (and overview when zoomed far out) inside
@@ -167,9 +175,10 @@ func (a *App) loadImage(i int) {
 	var (
 		bmp   *ui.Bitmap
 		tiled *TiledImage
+		src   image.Image // decoded pixels, when the load below produced them
 	)
 	if needTiles(w, h) {
-		if tiled, err = newTiledImage(data, w, h); err == nil {
+		if tiled, src, err = newTiledImage(data, w, h); err == nil {
 			w, h = tiled.W, tiled.H
 		}
 	} else if bmp, err = ui.DecodeBitmap(data); err == nil && (w <= 0 || h <= 0) {
@@ -185,6 +194,39 @@ func (a *App) loadImage(i int) {
 
 	a.bmp, a.tiled = bmp, tiled
 	a.imgW, a.imgH = float64(w), float64(h)
+	a.sampleImg = newSampleImage(data, src, w, h)
 	a.fitOnLoad = true
 	a.focusCanvas = true
+}
+
+// newSampleImage builds the ≤ samplerMaxSide background-sampling copy of the
+// loaded image (App.sampleImg). src is the already-decoded pixels when the
+// caller has them (the tiled path); otherwise data is decoded here — for a
+// sub-threshold image that decode is the small-image cost of the crosses'
+// inverse color. Returns nil when no pixels can be had; the AI crosses then
+// fall back to the theme accent.
+func newSampleImage(data []byte, src image.Image, w, h int) *image.RGBA {
+	if src == nil {
+		var err error
+		if src, _, err = image.Decode(bytes.NewReader(data)); err != nil {
+			return nil
+		}
+	}
+	b := src.Bounds()
+	if w <= 0 || h <= 0 {
+		w, h = b.Dx(), b.Dy()
+	}
+	if w <= 0 || h <= 0 {
+		return nil
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	if w <= samplerMaxSide && h <= samplerMaxSide {
+		draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Src)
+		return dst
+	}
+	scale := min(float64(samplerMaxSide)/float64(w), float64(samplerMaxSide)/float64(h))
+	sw, sh := max(1, int(float64(w)*scale)), max(1, int(float64(h)*scale))
+	dst = image.NewRGBA(image.Rect(0, 0, sw, sh))
+	xdraw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, b, draw.Src, nil)
+	return dst
 }

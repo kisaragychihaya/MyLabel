@@ -4,6 +4,8 @@ import (
 	"math"
 	"math/rand"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // geomNear fails when |got-want| > tol.
@@ -327,4 +329,43 @@ func TestSnapAngle(t *testing.T) {
 	geomNear(t, "snap idempotent", snapAngle(a, step), a, 1e-12)
 	// a non-positive step leaves the angle alone
 	geomNear(t, "zero step", snapAngle(deg17, 0), deg17, 1e-15)
+}
+
+// TestResizeHandleCursor: an unrotated annotation maps each resize handle to
+// the double arrow of its drag direction; rotation rotates the arrow, snapped
+// to the nearest 45° the platform cursors come in.
+func TestResizeHandleCursor(t *testing.T) {
+	an := Ann{Kind: KindRect, CX: 100, CY: 100, W: 40, H: 20}
+	for _, tc := range []struct {
+		handle int
+		want   ui.Cursor
+	}{
+		{0, ui.CursorResizeNWSE}, // TL ↖↘
+		{1, ui.CursorResizeNESW}, // TR ↗↙
+		{2, ui.CursorResizeNWSE}, // BR ↘↖
+		{3, ui.CursorResizeNESW}, // BL ↙↗
+		{4, ui.CursorResizeNS},   // T ↕
+		{5, ui.CursorResizeEW},   // R ↔
+		{6, ui.CursorResizeNS},   // B ↕
+		{7, ui.CursorResizeEW},   // L ↔
+	} {
+		if got := resizeHandleCursor(&an, tc.handle); got != tc.want {
+			t.Errorf("handle %d: cursor = %v，期望 %v", tc.handle, got, tc.want)
+		}
+	}
+
+	// Rotated 90°: the local axes swap, so the R edge moves vertically and the
+	// corners trade diagonal cursors. Rotated 45°: the R edge moves ↘ (NWSE).
+	rot := an
+	rot.Angle = math.Pi / 2
+	if got := resizeHandleCursor(&rot, 5); got != ui.CursorResizeNS {
+		t.Errorf("旋转 90° 的 R 手柄: cursor = %v，期望 %v", got, ui.CursorResizeNS)
+	}
+	if got := resizeHandleCursor(&rot, 0); got != ui.CursorResizeNESW {
+		t.Errorf("旋转 90° 的 TL 手柄: cursor = %v，期望 %v", got, ui.CursorResizeNESW)
+	}
+	rot.Angle = math.Pi / 4
+	if got := resizeHandleCursor(&rot, 5); got != ui.CursorResizeNWSE {
+		t.Errorf("旋转 45° 的 R 手柄: cursor = %v，期望 %v", got, ui.CursorResizeNWSE)
+	}
 }

@@ -62,7 +62,7 @@ func (a *App) canvasView(c *ui.Context) ui.Element {
 	cv := ui.Box(c).FillWidth().Grow(1).Clip().Label(locales.HintCanvasName())
 	cv.Bind(&a.canvasRef)
 	cv.Focusable()
-	cv.Cursor(canvasCursor(a.tool, a.spacePan))
+	cv.Cursor(a.pointerCursor())
 	cv.Draw(func(p *ui.Painter, r ui.Rect) {
 		if a.fitOnLoad {
 			a.fitToCanvas(r)
@@ -97,6 +97,43 @@ func (a *App) fitToCanvas(r ui.Rect) {
 	a.panX = (float64(r.W) - a.imgW*a.zoom) / 2
 	a.panY = (float64(r.H) - a.imgH*a.zoom) / 2
 	a.fitOnLoad = false
+}
+
+// pointerCursor is the canvas's pointer shape this frame: the tool's cursor,
+// except that the resize states of the pointer tool take precedence — a
+// double-arrow cursor matching the handle under the pointer (about to resize)
+// or the handle being dragged (resizing) (docs/phase6-design.md §6.2).
+func (a *App) pointerCursor() ui.Cursor {
+	if cur, ok := a.resizeCursor(); ok {
+		return cur
+	}
+	return canvasCursor(a.tool, a.spacePan)
+}
+
+// resizeCursor reports the double-arrow system cursor for the pointer tool's
+// resize states: a ModeHandle drag on a resize handle 0..7 (resizing), or an
+// idle hover over a resize handle or edge of the sole selection (about to
+// resize). Rotated annotations get the arrow of their handle's drag direction
+// (resizeHandleCursor). The rotate handle and polygon vertices are not resize
+// and keep the default cursor.
+func (a *App) resizeCursor() (ui.Cursor, bool) {
+	if a.spacePan || a.tool != ToolSelect {
+		return 0, false
+	}
+	img := a.curImage()
+	if img == nil {
+		return 0, false
+	}
+	if a.mode == ModeHandle && a.drag.handle >= 0 && a.drag.handle <= 7 &&
+		a.drag.annIndex >= 0 && a.drag.annIndex < len(img.Anns) {
+		return resizeHandleCursor(&img.Anns[a.drag.annIndex], a.drag.handle), true
+	}
+	if a.mode == ModeIdle && a.hasHover {
+		if hit := hitTestAnns(img.Anns, a.soleSelection(), a.hover, a.zoom); hit.Kind == HitResize {
+			return resizeHandleCursor(&img.Anns[hit.Ann], hit.Handle), true
+		}
+	}
+	return 0, false
 }
 
 // canvasCursor is the canvas's pointer shape: a hand while panning, whether
@@ -349,9 +386,12 @@ func (a *App) annLayer(p *ui.Painter, r ui.Rect) {
 }
 
 // drawAIPoints paints one small cross per foreground point the AI tool has
-// collected, in the theme's accent color: constant size on screen, like the
-// handles, so the marks stay readable at any zoom. It is a per-point cost inside
-// the canvas's single Draw callback (docs/phase7-design.md §7).
+// collected. The cross color is the inverse of the image pixel behind the
+// point (sampled from App.sampleImg), so the mark reads on any background;
+// without a sampling image it falls back to the theme accent. Constant size
+// on screen, like the handles, so the marks stay readable at any zoom. It is
+// a per-point cost inside the canvas's single Draw callback
+// (docs/phase7-design.md §7).
 func (a *App) drawAIPoints(p *ui.Painter) {
 	if len(a.aiPoints) == 0 {
 		return
@@ -360,11 +400,40 @@ func (a *App) drawAIPoints(p *ui.Painter) {
 	z := safeZoom(a.zoom)
 	for _, q := range a.aiPoints {
 		x, y := float32(a.panX+q.X*z), float32(a.panY+q.Y*z)
+		ink := a.aiPointInk(q, accent)
 		hor := [2][2]float32{{x - aiCrossDIP, y}, {x + aiCrossDIP, y}}
 		ver := [2][2]float32{{x, y - aiCrossDIP}, {x, y + aiCrossDIP}}
-		p.StrokePolyline(hor[:], annStrokeDIP, accent)
-		p.StrokePolyline(ver[:], annStrokeDIP, accent)
+		p.StrokePolyline(hor[:], annStrokeDIP, ink)
+		p.StrokePolyline(ver[:], annStrokeDIP, ink)
 	}
+}
+
+// aiPointInk is the cross color for one collected point: the inverse of the
+// pixel of a.sampleImg behind it, image coordinate mapped onto the
+// downscaled sampler. Pure inversion has no contrast on mid-gray (a gray's
+// inverse is itself), so a cross landing there snaps to black or white by
+// which side of mid the background sits. fallback covers the no-image case.
+func (a *App) aiPointInk(q Point, fallback ui.Color) ui.Color {
+	if a.sampleImg == nil || a.imgW <= 0 || a.imgH <= 0 {
+		return fallback
+	}
+	b := a.sampleImg.Bounds()
+	sx := int(q.X * float64(b.Dx()) / a.imgW)
+	sy := int(q.Y * float64(b.Dy()) / a.imgH)
+	sx = max(b.Min.X, min(b.Min.X+b.Dx()-1, sx+b.Min.X))
+	sy = max(b.Min.Y, min(b.Min.Y+b.Dy()-1, sy+b.Min.Y))
+	r, g, bl, _ := a.sampleImg.At(sx, sy).RGBA()
+	inv := func(v uint32) int { return 255 - int(v>>8) }
+	ir, ig, ib := inv(r), inv(g), inv(bl)
+	lum := (ir*299 + ig*587 + ib*114) / 1000
+	if lum >= 100 && lum <= 156 {
+		orig := (int(r>>8)*299 + int(g>>8)*587 + int(bl>>8)*114) / 1000
+		if orig > 128 {
+			return ui.RGB(0, 0, 0)
+		}
+		return ui.RGB(0xff, 0xff, 0xff)
+	}
+	return ui.RGB(uint8(ir), uint8(ig), uint8(ib))
 }
 
 // drawAnn renders one annotation in canvas-local DIP, dispatching on its kind.

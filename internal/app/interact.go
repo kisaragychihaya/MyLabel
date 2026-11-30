@@ -51,7 +51,16 @@ func (a *App) handleCanvasInput(_ ui.Element, ev ui.InputEvent) bool {
 		// here, on every move whatever the mode.
 		a.hover = a.pointerImage(ev.X, ev.Y)
 		a.hasHover = true
-		return a.pointerMove(ev)
+		if a.pointerMove(ev) {
+			return true
+		}
+		// An idle move changes nothing but the cursor candidate: the pointer
+		// tool's resize arrows follow the hover (pointerCursor reads a.hover
+		// at build time), and the engine rebuilds a frame only for input a
+		// handler takes. Claim the move so the arrow appears when the pointer
+		// comes over a handle and reverts when it leaves; other tools' cursors
+		// are static per tool and need no rebuild.
+		return a.tool == ToolSelect && !a.spacePan
 	case ui.InputPointerUp:
 		return a.pointerUp(ev)
 	case ui.InputScroll:

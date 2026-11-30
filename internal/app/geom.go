@@ -1,6 +1,10 @@
 package app
 
-import "math"
+import (
+	"math"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // Point is a 2D point in image pixel coordinates (unless documented otherwise).
 type Point struct{ X, Y float64 }
@@ -212,6 +216,35 @@ func obbFromPoints(pts []Point) (Ann, bool) {
 		return Ann{}, false
 	}
 	return Ann{Kind: KindRect, CX: cx, CY: cy, W: w, H: h, Angle: angle}, true
+}
+
+// resizeHandleCursor maps a resize handle (0..7: corners TL,TR,BR,BL then
+// edges T,R,B,L) of an annotation to the cursor whose double arrow points the
+// way a drag on that handle moves. Handles sit on the annotation's local
+// axes, so a rotated annotation rotates the arrow: the drag direction is
+// snapped to the nearest 45°, the resolution the platform cursors come in.
+// Screen y grows downward, so angle 0 = → (EW), Pi/2 = ↓ (NS), Pi/4 = ↘
+// (NWSE), 3*Pi/4 = ↙ (NESW). Pure function.
+func resizeHandleCursor(an *Ann, handle int) ui.Cursor {
+	c, s := math.Cos(an.Angle), math.Sin(an.Angle)
+	// Outward drag direction per handle, in local coordinates.
+	d := [8]Point{
+		{X: -1, Y: -1}, {X: 1, Y: -1}, {X: 1, Y: 1}, {X: -1, Y: 1}, // corners
+		{X: 0, Y: -1}, {X: 1, Y: 0}, {X: 0, Y: 1}, {X: -1, Y: 0}, // edges
+	}[handle&7]
+	// Local to world (toWorld): x' = x*c - y*s, y' = x*s + y*c. Zoom pans
+	// uniformly, so the world direction is the screen direction.
+	oct := int(math.Round(math.Atan2(d.X*s+d.Y*c, d.X*c-d.Y*s) / (math.Pi / 4)))
+	switch ((oct % 8) + 8) % 8 {
+	case 0, 4:
+		return ui.CursorResizeEW
+	case 2, 6:
+		return ui.CursorResizeNS
+	case 1, 5:
+		return ui.CursorResizeNWSE
+	default: // 3, 7
+		return ui.CursorResizeNESW
+	}
 }
 
 // bounds is an axis-aligned box in image pixels: the marquee selection's
