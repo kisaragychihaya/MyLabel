@@ -1,8 +1,11 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"testing"
+
+	"github.com/egoist/mygo"
 
 	"mylabel/locales"
 )
@@ -17,7 +20,19 @@ func TestMain(m *testing.M) {
 	// test binary (the window-less path runs it synchronously); tests inject
 	// their own client and never want that.
 	os.Setenv("MYLABEL_NO_SAM_BOOTSTRAP", "1")
-	os.Exit(m.Run())
+	// The engine's per-user directory points into a temp dir for the whole run:
+	// no test may read or write the developer's real one. The recent-folder
+	// list lives there (recent.go), and openDir records into it, so a leftover
+	// one from an earlier test would change what a fresh New() starts with.
+	userData, err := os.MkdirTemp("", "mylabel-test-userdata-")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "mkdir test user data: %v\n", err)
+		os.Exit(1)
+	}
+	mygo.App.SetPath(mygo.PathUserData, userData)
+	code := m.Run()
+	os.RemoveAll(userData)
+	os.Exit(code)
 }
 
 // TestLocalesEnglishSmoke: the en catalog is complete enough to show the

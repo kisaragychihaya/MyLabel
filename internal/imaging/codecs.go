@@ -29,6 +29,14 @@ func isImagePath(path string) bool {
 	return imageExts[strings.ToLower(filepath.Ext(path))]
 }
 
+// IsImagePath reports whether path has an extension Scan treats as an image:
+// .jpg, .jpeg, .png, .webp, .bmp or .gif, case-insensitively. It reads the
+// name alone, without opening the file, so callers that only sort files, like
+// the welcome page's picture mosaic, can use it instead of Scan.
+func IsImagePath(path string) bool {
+	return isImagePath(path)
+}
+
 // isJPEGPath reports whether path should be treated as a JPEG, by extension
 // only (case-insensitive): a mislabelled file is caught when decoding.
 func isJPEGPath(path string) bool {

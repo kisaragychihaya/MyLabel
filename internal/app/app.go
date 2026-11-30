@@ -40,6 +40,20 @@ type App struct {
 	// thumbnails, keyed by image path (never stored on row elements)
 	thumbs map[string]*ui.Bitmap
 
+	// recently opened folders, shown on the startup welcome page
+	// (recent.go); newest first, capped at recentMax. recentPath is the JSON
+	// file they persist to; empty means the default under mygo.PathUserData.
+	recent     []recentFolder
+	recentPath string
+
+	// What the welcome page (welcome.go) shows on each recent folder's card:
+	// recentPics maps a folder to the paths of its first pictures, and doubles
+	// as the page's "already enumerated" flag (nil = not enumerated yet, see
+	// ensureRecentThumbs), while recentThumbs holds their thumbnails, keyed by
+	// picture path like thumbs.
+	recentPics   map[string][]string
+	recentThumbs map[string]*ui.Bitmap
+
 	// main image: whole bitmap, or tiled when too large for one texture
 	bmp        *ui.Bitmap
 	tiled      *TiledImage
@@ -196,6 +210,7 @@ func New() *App {
 		aiEmbFor:    -1,
 		aiEncFor:    -1,
 	}
+	a.loadRecent()
 	a.detectSAM2()
 	return a
 }
@@ -464,6 +479,7 @@ func (a *App) openDir(dir string) {
 	}
 
 	a.dir = dir
+	a.rememberRecent(dir)
 	a.store = st
 	a.dirtyImages = make(map[int64]bool)
 	a.images = imagesFromRecs(dir, loaded)
@@ -656,16 +672,24 @@ func (a *App) View(c *ui.Context) {
 	t := c.Theme()
 	root := ui.Column(c).Fill().Background(t.Background)
 	root.Children(func() {
-		a.toolbar(c)
-		// Stretch pins the canvas to the row's height: a Row centers its
-		// children vertically by default, which would leave the canvas 0 high.
-		ui.Row(c).FillWidth().Grow(1).AlignItems(ui.Stretch).Children(func() {
-			a.toolStrip(c)
-			a.canvasView(c)
-			a.categoryPanel(c)
-		})
-		a.thumbStrip(c)
-		a.statusBar(c)
+		if a.dir == "" {
+			// No folder yet: the startup navigation page fills the window
+			// (welcome.go). The toolbar belongs to the workspace: everything
+			// on it acts on an open folder, and the page has its own open
+			// button, so none of it is built here.
+			a.welcomeView(c)
+		} else {
+			a.toolbar(c)
+			// Stretch pins the canvas to the row's height: a Row centers its
+			// children vertically by default, which would leave the canvas 0 high.
+			ui.Row(c).FillWidth().Grow(1).AlignItems(ui.Stretch).Children(func() {
+				a.toolStrip(c)
+				a.canvasView(c)
+				a.categoryPanel(c)
+			})
+			a.thumbStrip(c)
+			a.statusBar(c)
+		}
 		a.paletteModal(c)
 		a.importModal(c)
 		a.exportModal(c)
@@ -690,14 +714,7 @@ func (a *App) toolbar(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Padding(6).Gap(8).Background(t.Surface).Children(func() {
 		if ui.Button(c.Key("open"), locales.ToolbarOpenFolder()).Clicked() {
-			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-				Parent:    a.win,
-				Title:     locales.ToolbarOpenFolderTitle(),
-				Directory: true,
-			})
-			if err == nil && len(paths) > 0 {
-				a.openDir(paths[0])
-			}
+			a.openDirDialog()
 		}
 		if ui.Button(c.Key("undo"), locales.ToolbarUndo()).
 			Tooltip(locales.ToolbarUndoTip()).
@@ -728,6 +745,19 @@ func (a *App) toolbar(c *ui.Context) {
 		a.labelButton(c)
 		ui.Text(c, locales.ToolbarShortcutHint()).Padding(8, 0, 0, 0).TextColor(t.TextMuted)
 	})
+}
+
+// openDirDialog asks for a folder with the system dialog and opens it. The
+// toolbar's open button and the welcome page's main button share it.
+func (a *App) openDirDialog() {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent:    a.win,
+		Title:     locales.ToolbarOpenFolderTitle(),
+		Directory: true,
+	})
+	if err == nil && len(paths) > 0 {
+		a.openDir(paths[0])
+	}
 }
 
 // labelButton toggles the category chips, highlighted while they are shown —

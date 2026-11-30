@@ -23,6 +23,9 @@ import (
 func stripRig(t *testing.T) (*App, *ui.Tester, *ui.Theme) {
 	t.Helper()
 	a := New()
+	// An opened workspace, as openDir leaves it: with no folder View shows the
+	// welcome page instead of the strip (welcome.go).
+	a.dir = "ws"
 	a.categories = defaultCategoryList()
 	a.curCat = 0
 	a.images = []ImageInfo{{Path: "s1", Name: "s1.png", Width: 800, Height: 600}}

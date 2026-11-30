@@ -273,5 +273,12 @@
   "toastExportCanceled": "Export canceled",
   "errorNoFolder": "No folder is open",
   "errorParseDoc": "{name}: parsing failed: {err}",
-  "errorUnknownImportFormat": "Unknown import format"
+  "errorUnknownImportFormat": "Unknown import format",
+  "welcomeTitle": "Welcome to MyLabel",
+  "welcomeDropHint": "Drop an image folder here to open it",
+  "welcomeOpenFolder": "Open Folder…",
+  "welcomeRecent": "Recent folders",
+  "welcomeEmpty": "No recent folders yet",
+  "welcomeRemove": "Remove",
+  "welcomeFolderMissing": "Folder no longer exists; removed from the list"
 }

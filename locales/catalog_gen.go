@@ -3749,3 +3749,107 @@ func ErrorUnknownImportFormat() string { return In(i18n.Locale()).ErrorUnknownIm
 func (msgs Messages) ErrorUnknownImportFormat() string {
 	return Catalog.Format(msgs.locale, "errorUnknownImportFormat", nil)
 }
+
+// WelcomeTitle says "欢迎使用 MyLabel"
+// in the language the app shows.
+//
+// The welcome page's title, shown while no folder is open.
+func WelcomeTitle() string { return In(i18n.Locale()).WelcomeTitle() }
+
+// WelcomeTitle says "欢迎使用 MyLabel"
+// in the language of msgs.
+//
+// The welcome page's title, shown while no folder is open.
+func (msgs Messages) WelcomeTitle() string {
+	return Catalog.Format(msgs.locale, "welcomeTitle", nil)
+}
+
+// WelcomeDropHint says "将图片文件夹拖入窗口即可打开"
+// in the language the app shows.
+//
+// The welcome page's hint that a folder dropped on the window opens it.
+func WelcomeDropHint() string { return In(i18n.Locale()).WelcomeDropHint() }
+
+// WelcomeDropHint says "将图片文件夹拖入窗口即可打开"
+// in the language of msgs.
+//
+// The welcome page's hint that a folder dropped on the window opens it.
+func (msgs Messages) WelcomeDropHint() string {
+	return Catalog.Format(msgs.locale, "welcomeDropHint", nil)
+}
+
+// WelcomeOpenFolder says "打开文件夹…"
+// in the language the app shows.
+//
+// The welcome page's main button, which opens the platform's folder dialog
+// as the toolbar's open button does.
+func WelcomeOpenFolder() string { return In(i18n.Locale()).WelcomeOpenFolder() }
+
+// WelcomeOpenFolder says "打开文件夹…"
+// in the language of msgs.
+//
+// The welcome page's main button, which opens the platform's folder dialog
+// as the toolbar's open button does.
+func (msgs Messages) WelcomeOpenFolder() string {
+	return Catalog.Format(msgs.locale, "welcomeOpenFolder", nil)
+}
+
+// WelcomeRecent says "最近打开"
+// in the language the app shows.
+//
+// The welcome page's heading above the recently opened folders.
+func WelcomeRecent() string { return In(i18n.Locale()).WelcomeRecent() }
+
+// WelcomeRecent says "最近打开"
+// in the language of msgs.
+//
+// The welcome page's heading above the recently opened folders.
+func (msgs Messages) WelcomeRecent() string {
+	return Catalog.Format(msgs.locale, "welcomeRecent", nil)
+}
+
+// WelcomeEmpty says "暂无最近打开的文件夹"
+// in the language the app shows.
+//
+// The welcome page's hint in place of the cards while no folder has been
+// opened yet.
+func WelcomeEmpty() string { return In(i18n.Locale()).WelcomeEmpty() }
+
+// WelcomeEmpty says "暂无最近打开的文件夹"
+// in the language of msgs.
+//
+// The welcome page's hint in place of the cards while no folder has been
+// opened yet.
+func (msgs Messages) WelcomeEmpty() string {
+	return Catalog.Format(msgs.locale, "welcomeEmpty", nil)
+}
+
+// WelcomeRemove says "移除"
+// in the language the app shows.
+//
+// A recent folder card's button: it drops the folder from the list.
+func WelcomeRemove() string { return In(i18n.Locale()).WelcomeRemove() }
+
+// WelcomeRemove says "移除"
+// in the language of msgs.
+//
+// A recent folder card's button: it drops the folder from the list.
+func (msgs Messages) WelcomeRemove() string {
+	return Catalog.Format(msgs.locale, "welcomeRemove", nil)
+}
+
+// WelcomeFolderMissing says "文件夹不存在，已从列表移除"
+// in the language the app shows.
+//
+// The status bar, after a recent folder's card was clicked and the folder
+// is no longer there.
+func WelcomeFolderMissing() string { return In(i18n.Locale()).WelcomeFolderMissing() }
+
+// WelcomeFolderMissing says "文件夹不存在，已从列表移除"
+// in the language of msgs.
+//
+// The status bar, after a recent folder's card was clicked and the folder
+// is no longer there.
+func (msgs Messages) WelcomeFolderMissing() string {
+	return Catalog.Format(msgs.locale, "welcomeFolderMissing", nil)
+}

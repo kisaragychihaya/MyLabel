@@ -1731,5 +1731,33 @@
   "errorUnknownImportFormat": "未知的导入格式",
   "@errorUnknownImportFormat": {
     "description": "The error reported when the import wizard's format has no parser."
+  },
+  "welcomeTitle": "欢迎使用 MyLabel",
+  "@welcomeTitle": {
+    "description": "The welcome page's title, shown while no folder is open."
+  },
+  "welcomeDropHint": "将图片文件夹拖入窗口即可打开",
+  "@welcomeDropHint": {
+    "description": "The welcome page's hint that a folder dropped on the window opens it."
+  },
+  "welcomeOpenFolder": "打开文件夹…",
+  "@welcomeOpenFolder": {
+    "description": "The welcome page's main button, which opens the platform's folder dialog as the toolbar's open button does."
+  },
+  "welcomeRecent": "最近打开",
+  "@welcomeRecent": {
+    "description": "The welcome page's heading above the recently opened folders."
+  },
+  "welcomeEmpty": "暂无最近打开的文件夹",
+  "@welcomeEmpty": {
+    "description": "The welcome page's hint in place of the cards while no folder has been opened yet."
+  },
+  "welcomeRemove": "移除",
+  "@welcomeRemove": {
+    "description": "A recent folder card's button: it drops the folder from the list."
+  },
+  "welcomeFolderMissing": "文件夹不存在，已从列表移除",
+  "@welcomeFolderMissing": {
+    "description": "The status bar, after a recent folder's card was clicked and the folder is no longer there."
   }
 }

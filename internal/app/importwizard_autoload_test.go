@@ -296,24 +296,23 @@ func TestImportAutoLoadIRDoesNotDoubleImport(t *testing.T) {
 	}
 }
 
-// TestImportWizardWithoutWorkspaceUI: the toolbar opens the wizard with no
-// folder open, and the path step explains that images will be loaded from the
-// dataset directory.
+// TestImportWizardWithoutWorkspaceUI: the wizard still opens with no folder
+// open — the path step explains that images will be loaded from the dataset
+// directory. The app's UI offers the wizard's button only inside a workspace
+// (the toolbar exists there alone), so this drives openImportWizard directly,
+// the same entry the headless auto-load tests use.
 func TestImportWizardWithoutWorkspaceUI(t *testing.T) {
 	a := New()
 	t.Cleanup(a.Close)
+	a.openImportWizard() // before the first frame, so the modal is built open
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Children(func() {
-			a.toolbar(c)
 			a.importModal(c)
 			a.statusBar(c)
 		})
 	}, testWinW, testWinH)
 	tt.Advance(600 * time.Millisecond)
 
-	if err := tt.Click("导入标注"); err != nil {
-		t.Fatalf("点击导入标注: %v", err)
-	}
 	if !a.wiz.Open || a.wiz.Step != wizStepFormat {
 		t.Fatalf("wizard = %+v，期望无工作区也能打开在第 1 步", a.wiz)
 	}

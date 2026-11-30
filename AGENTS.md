@@ -31,7 +31,7 @@ go run ./cmd/genimg -dir ./testdata/imgs -n 500      # 生成测试图片（-big
 ```
 main.go                 入口：WhenReady + NewWindow(Content: ui.View(a.View)) + OnClose(关闭守卫) + App.Run()
 internal/app/           全部应用代码（单包）
-  app.go                App 状态结构 + 主视图装配（工具栏/画布+类别面板/缩略图条/状态栏）、openDir（YOLO 子目录上提到数据集根→扫描→入库→迁移→加载）
+  app.go                App 状态结构 + 主视图装配（工具栏/画布+类别面板/缩略图条/状态栏；未打开目录时整页换成 welcome.go 的导航页，工具栏与状态栏都不构建——它们的一切内容都作用于已打开文件夹）、openDir（YOLO 子目录上提到数据集根→扫描→入库→迁移→加载）
   model.go              Ann（可旋转矩形，含 Attributes map）/ImageInfo/docFile/交互模式枚举、Category 别名、Ann↔store.AnnRec 转换
   category.go           类别面板 + 12 色色板 Modal + 生成式调色板（黄金角 HSV）/增删改名换色/删除保护（cmdDeleteCategory）；新工作区类别为空，空表时面板显示提示、curCat=-1（clampCurCat）
   status.go             图片状态：Ctrl+D 切换、首次编辑自动 new→labeling、缩略图圆点颜色
@@ -46,11 +46,13 @@ internal/app/           全部应用代码（单包）
   persist.go            save 走 store（只写 dirtyImages 的图 + 类别）、exportJSON、loadDoc、遗留 JSON 迁移
   irconv.go             app↔IR 转换（rect/poly/rotated_bbox、category key 去重、多环与 attributes 有损计数）
   importapply.go        importer.Dataset → store 的应用管线（类别映射 resolveChoices、applyImport、一条批量 cmdImport undo）
-  importwizard.go       "导入标注"向导：格式→路径→映射→报告 四页状态机 + Modal UI；无工作区时按来源路径推导图片根并自动 openDir（parse 前完成）
+  importwizard.go       "导入标注"向导：格式→路径→映射→报告 四页状态机 + Modal UI；无工作区时按来源路径推导图片根并自动 openDir（parse 前完成）；UI 入口只有工作区工具栏（欢迎页无工具栏），无工作区打开仅是代码/测试路径
   exportconv.go         app→IR 装配（会话内存状态为准，不强制先保存）：类别 appCategoriesToIR、标注 annsToIR、File 用 RelPath 同 cleanImportPath 规则、带 store 的 sha256、inferExportTask 按内容推 det/seg/obb
   exportwizard.go       "导出数据集"向导：格式(任务/VOC 选项)→split→BuildPlan dry-run 报告→输出目录 四页 + 逐图 split 调整子对话框（Overrides 最小化）+ 后台 WriteExport 进度/可取消（ctx，win.Update，无窗口内联跑）+ Toast；VOC seg 掩码默认勾选
   openir.go             openDir 时根下 project.json 的直接导入（优先于遗留 JSON，库中已有标注则跳过）
   nav.go                A/D 图片导航（goImage 只设 selImg，加载交给 thumbStrip 调和）+ F 适应窗口（fitWindow 置 fitOnLoad）
+  recent.go             最近打开文件夹列表（welcome 页数据源）：openDir 成功路径 rememberRecent（Clean 去重置顶、截断 recentMax=12）、removeRecent；持久化到 mygo.App.Path(PathUserData)/recent.json（App.recentPath 可注入供测试），读写失败全部静默降级
+  welcome.go            a.dir=="" 时整页取代「工具栏+工具条+画布+类别面板+缩略图条+状态栏」的启动导航页：全部内容在页面中轴线上（Scroll + 居中列 MaxWidth 1200，hero/小节标题/卡片行均 Justify Center，卡片 Row Wrap 换行成居中行，12 条纵向滚动）：标题/拖入提示/「打开文件夹…」主按钮（与工具栏共用 openDirDialog）+ 最近打开卡片（200×180，2×2 缩略图拼图 + 文件夹名 + 完整路径，整卡点击 = openDir，卡片内「移除」按钮独占点击）；缩略图后台枚举 recentPicsOf（filepath.WalkDir 集满 4 张即停、绝不走 imaging.Scan，用 imaging.IsImagePath 判扩展名）→ ui.DecodeBitmapScaled → win.Update 回填（recentPics 为 nil 兼作"已启动"标志，回填写入前在 Update 里复查 dir 仍在 recent 中）；文件夹已消失 → forgetRecent（removeRecent + 清缓存）+ WelcomeFolderMissing 以 toast 显示（页面无状态栏）
   carry.go              Ctrl+B 沿用上一张标注（carryPrevImage 深拷贝+换 ID+整批选中，cmdCarry 一条 undo）
   toolstrip.go          左侧 Photoshop 式工具条（toolstripWidth 44，7 按钮：指针/抓手/缩放/选框‖创建三件套，检测到 SAM2 时由 stripSpecs 追加第 8 个 AI 按钮）：toolSpecs 一行一工具（新工具加一行即可），图标按钮 + Label/Tooltip，编辑/视图类与创建类之间 Divider
   icons.go              七个手写 24×24 stroke SVG（currentColor，ui.MustParseSVG）+ AI 工具的两个变体（魔棒+火花 / 魔棒+方框，不在 toolSpecs 里）
@@ -113,6 +115,7 @@ docs/phase7-design.md   阶段 7（SAM2 智能标注辅助）契约
 - Tester 的连击计数是**包内共享、跨测试保留**的（同一个 Tester 复用，时钟只有 `tt.Advance` 才走）：测试开头先 `tt.Advance` 断开上一次的点击序列，否则第一次点击会带着 Clicks=2 进来（会被当成双击）。
 - 修改交互行为必须同步更新对应回归测试（见 `interact_test.go` 命名风格 `TestXxxYyy`）。
 - 文案断言：`internal/app` 的 `TestMain` 钉死 `MYGO_LOCALE=zh-Hans`（该包有大量中文精确断言）；断言文案时优先查 `locales.*` 表而非硬编码（见 `main_test.go`）；`MYGO_LOCALE=en go test ./...` 必须也能全绿。
+- `internal/app` 与根包的 `TestMain` 都把 `mygo.App.SetPath(mygo.PathUserData, ...)` 重定向到临时目录：`New()` 会经 recent.go 读 recent.json、`openDir` 会写它，不重定向会污染真实用户目录并跨测试泄漏。welcome/recent 测试另用 `isolateRecent`（`a.recent = nil` + `a.recentPath` 指向 t.TempDir）逐测试隔离。
 - AI 工具（`aitool_test.go`）不依赖真实 DLL、不用 `time.Sleep`：`a.sam = sam2.New(sam2.Config{...})`（`sam2.New` 不加载任何东西）即可让第 8 个按钮出现，`a.aiPredict` 注入合成 mask、`a.aiEncodeHook` 注入预编码结果；无窗口时 `aiGenerate`/`aiEncodeAhead` 都内联跑完，只有过期结果才直接调 `aiFinish` / `aiEncodeLanded` 模拟「goroutine 晚回来」。零值 `sam2.Embedding` 的 `Release` 是 no-op，钩子返回它即可。
 
 - 视觉回归（`visual_test.go`）断颜色不断字形：像素按"目标色 at 覆盖率 over 底色"拟合（容差 ±2），采样避开文字区；画布尺寸有守卫，场景坐标失效会报"装不下测试图片"而非假绿。

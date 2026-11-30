@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"mylabel/locales"
 )
 
 // Visual regression: the frame's pixels, not just the state behind them
@@ -40,6 +42,9 @@ var visualImageBG = ui.RGB(0, 0, 0)
 func visualRig(t *testing.T) (*App, *ui.Tester, *ui.Theme) {
 	t.Helper()
 	a := New()
+	// An opened workspace, as openDir leaves it: with no folder View shows the
+	// welcome page instead of the canvas (welcome.go).
+	a.dir = "ws"
 	a.categories = defaultCategoryList()
 	a.curCat = 0
 	a.images = []ImageInfo{{Path: "v1", Name: "v1.png", Width: 800, Height: 600}}
@@ -390,11 +395,16 @@ func TestVisualMarquee(t *testing.T) {
 	wantPlain(t, "框选区域之外", frame, screenRect(cv, a, 200, 60, 400, 120), visualImageBG)
 }
 
-// TestVisualEmptyState is §4 item 6: with no folder open the initial frame
-// renders without panicking, the canvas shows the theme's background behind its
-// hint and the status bar is a plain surface strip.
+// TestVisualEmptyState is §4 item 6, as the welcome page changed it: with no
+// folder open the initial frame renders without panicking and shows the
+// navigation page (welcome.go) in place of the workspace — toolbar and status
+// bar included, so the window's bottom is the page's background too.
 func TestVisualEmptyState(t *testing.T) {
 	a := New()
+	// The recent folders of whoever runs the tests must not decide this
+	// frame: New loads the list (recent.go), and its cards would cover the
+	// background this test samples.
+	a.recent = nil
 	theme := ui.Theme{}
 	tt := ui.NewTester(func(c *ui.Context) {
 		theme = *c.Theme()
@@ -407,16 +417,20 @@ func TestVisualEmptyState(t *testing.T) {
 	if img := a.curImage(); img != nil {
 		t.Fatalf("空白 App 却有当前图片 %+v", img)
 	}
-
-	cv := canvasBounds(t, tt)
-	// The canvas is the theme's background; its hint text sits in the top-left
-	// corner, so sample the middle.
-	if n := countColor(frame, ui.Rect{X: cv.X + cv.W/2 - 20, Y: cv.Y + cv.H/2 - 20, W: 40, H: 40}, theme.Background, visualTol); n < 1681 {
-		t.Errorf("空画布中央只有 %d 个背景色像素，期望整块 %v", n, theme.Background)
+	if !tt.HasText(locales.WelcomeTitle()) {
+		t.Errorf("空状态没有欢迎页标题 %q：%v", locales.WelcomeTitle(), tt.Texts())
 	}
-	// The status bar: the bottom strip, sampled right of any text.
-	wantPlain(t, "状态栏", frame, ui.Rect{
+	if _, ok := tt.Find(locales.HintCanvasName()); ok {
+		t.Error("未打开文件夹时不该构建画布")
+	}
+	// The page is the theme's background: with no recent folder there is no
+	// card, so the middle of the window is plain.
+	if n := countColor(frame, ui.Rect{X: testWinW/2 - 20, Y: testWinH/2 - 20, W: 40, H: 40}, theme.Background, visualTol); n < 1681 {
+		t.Errorf("欢迎页中央只有 %d 个背景色像素，期望整块 %v", n, theme.Background)
+	}
+	// No status bar: the window's bottom strip is the page's background.
+	wantPlain(t, "页底", frame, ui.Rect{
 		X: testWinW - 60, Y: testWinH - 8,
 		W: 59, H: 7,
-	}, theme.Surface)
+	}, theme.Background)
 }

@@ -669,6 +669,9 @@ func realViewTester(t *testing.T) (*App, *ui.Tester) {
 	t.Helper()
 	realViewOnce.Do(func() {
 		a := New()
+		// An opened workspace: with no folder View shows the welcome page
+		// instead of canvas and thumbnail strip (welcome.go).
+		a.dir = "ws"
 		a.images = []ImageInfo{
 			{Path: "v1", Name: "v1.png", Width: 40, Height: 30},
 			{Path: "v2", Name: "v2.png", Width: 40, Height: 30}, // no thumbnail yet
