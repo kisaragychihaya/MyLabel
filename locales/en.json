@@ -94,6 +94,7 @@
   "aiDownloadProgress": "{name} ({pct}%)",
   "aiDownloadOverall": "{done} of {count} files done",
   "aiDownloadTip": "downloads a model on first use",
+  "aiGestureTip": "click adds a point, drag draws a box",
   "aiDownloadIncomplete": "the runtime is still incomplete after the download",
   "statusAIBootstrapCancelled": "Model download cancelled",
   "statusAIBootstrapDone": "AI runtime ready — the smart-select tool just appeared",

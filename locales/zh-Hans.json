@@ -528,6 +528,10 @@
   "@aiDownloadTip": {
     "description": "The AI tool's tooltip addition while no runtime exists: pressing the button will ask to download the model."
   },
+  "aiGestureTip": "单击放点，拖拽画框",
+  "@aiGestureTip": {
+    "description": "The AI tool's tooltip addition while a runtime exists: a canvas click collects one foreground point, a press-drag collects a box prompt that overrides the points and runs the inference on release."
+  },
   "aiDownloadIncomplete": "下载后运行时仍不完整",
   "@aiDownloadIncomplete": {
     "description": "The status bar detail, when the download finished but Detect still fails (an unexpected layout or a corrupted file)."

@@ -1118,6 +1118,24 @@ func (msgs Messages) AiDownloadTip() string {
 	return Catalog.Format(msgs.locale, "aiDownloadTip", nil)
 }
 
+// AiGestureTip says "单击放点，拖拽画框"
+// in the language the app shows.
+//
+// The AI tool's tooltip addition while a runtime exists: a canvas click
+// collects one foreground point, a press-drag collects a box prompt that
+// overrides the points and runs the inference on release.
+func AiGestureTip() string { return In(i18n.Locale()).AiGestureTip() }
+
+// AiGestureTip says "单击放点，拖拽画框"
+// in the language of msgs.
+//
+// The AI tool's tooltip addition while a runtime exists: a canvas click
+// collects one foreground point, a press-drag collects a box prompt that
+// overrides the points and runs the inference on release.
+func (msgs Messages) AiGestureTip() string {
+	return Catalog.Format(msgs.locale, "aiGestureTip", nil)
+}
+
 // AiDownloadIncomplete says "下载后运行时仍不完整"
 // in the language the app shows.
 //

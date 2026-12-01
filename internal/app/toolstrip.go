@@ -72,14 +72,15 @@ func aiToolIcon(a *App) *ui.SVG {
 	return iconToolAIPoly
 }
 
-// aiToolTip is the AI button's tooltip: its name and shortcut, then the shape
-// the next double-click will create — or, without a runtime, the download the
-// first press will ask about.
+// aiToolTip is the AI button's tooltip: its name and shortcut, then the
+// gestures the canvas takes — a click for a point, a press-drag for a box —
+// and the shape the next inference will create — or, without a runtime, the
+// download the first press will ask about.
 func aiToolTip(a *App) string {
 	if !a.aiReady() {
 		return locales.ToolStripAI() + " · " + locales.AiDownloadTip()
 	}
-	return locales.ToolStripAI() + " · " + aiKindName(a.aiRectMode)
+	return locales.ToolStripAI() + " · " + locales.AiGestureTip() + " · " + aiKindName(a.aiRectMode)
 }
 
 // aiToolSpec is the strip's eighth button, rendered only when the native library

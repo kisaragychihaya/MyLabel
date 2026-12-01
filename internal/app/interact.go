@@ -94,8 +94,9 @@ func (a *App) pointerImage(x, y float32) Point {
 // vertices; the creation tools always start a new annotation, whether the press
 // landed on empty canvas or on an existing one; the hand pans, the zoom tool arms
 // one click and the marquee drags a selection rectangle. The AI tool collects a
-// foreground point per press (docs/phase7-design.md §2). Shift turns a press on
-// empty canvas into that marquee in every tool (§5). A right click opens the
+// foreground point per press, or a box prompt per press-drag
+// (docs/phase7-design.md §2). Shift turns a press on empty canvas into that
+// marquee in every tool (§5). A right click opens the
 // annotation's z-order menu instead, and a click on a category chip selects — or,
 // double-clicked, re-categorizes — its annotation, in every tool.
 func (a *App) pointerDown(ev ui.InputEvent) bool {
@@ -184,10 +185,17 @@ func (a *App) pointerDown(ev ui.InputEvent) bool {
 			a.drag = dragState{annIndex: -1, handle: -1, start: Point{X: float64(ev.X), Y: float64(ev.Y)}}
 			return true
 		case a.tool == ToolAI:
-			// The AI tool collects foreground points instead of drawing: the
-			// annotation under the pointer is ignored, as it is for the other
-			// creation tools (docs/phase7-design.md §2).
+			// The AI press both collects a foreground point and arms a box
+			// drag: released without travel it stays the point aiClick put
+			// down, dragged past the click slop it becomes a box prompt that
+			// overrides the points and runs right away (docs/phase7-design.md
+			// §2). The annotation under the pointer is ignored, as it is for
+			// the other creation tools.
+			a.mode = ModeAIBox
+			a.drag = dragState{annIndex: -1, handle: -1, start: p}
+			n := len(a.aiPoints)
 			a.aiClick(p, ev.Clicks)
+			a.drag.aiPoint = len(a.aiPoints) > n
 			return true
 		case isCreationTool(a.tool):
 			// A pure create: the annotation under the pointer, if any, is ignored.
@@ -422,6 +430,12 @@ func (a *App) pointerMove(ev ui.InputEvent) bool {
 		// travel (docs/phase6-design.md §3).
 		return true
 
+	case ModeAIBox:
+		// The box rubber band is drawn from drag.start and a.hover, as the
+		// marquee's is; only the release decides between the click and the
+		// box (docs/phase7-design.md §2).
+		return true
+
 	case ModeMove:
 		img := a.curImage()
 		if img == nil || len(a.drag.group) == 0 {
@@ -526,6 +540,21 @@ func (a *App) pointerUp(ev ui.InputEvent) bool {
 			return true
 		}
 		a.zoomAtClick(ev)
+		return true
+
+	case ModeAIBox:
+		a.mode = ModeIdle
+		if ev.Canceled {
+			// The press keeps the point it collected; only the box is off.
+			return true
+		}
+		if a.releasedAsClick(ev) {
+			// A click or a twitch: aiClick already handled the press —
+			// collected the point, or moved it and ran the inference as the
+			// second click of a double-click.
+			return true
+		}
+		a.aiBoxDragged(a.pointerImage(ev.X, ev.Y))
 		return true
 
 	case ModeMove, ModeHandle:
@@ -739,12 +768,14 @@ func (a *App) keyDown(ev ui.InputEvent) bool {
 }
 
 // dragInProgress reports whether a gesture holds annotation snapshots by
-// index: a move, a handle drag or a marquee. The annotation list must not
-// change during one, or the snapshots would name other annotations when the
-// gesture commits.
+// index — a move, a handle drag or a marquee — or otherwise owns the canvas
+// until its release — an AI box drag. The annotation list must not change
+// during one, or the snapshots would name other annotations when the gesture
+// commits; and an image switch or a tool switch mid-drag would run the
+// release against what replaced the gesture's image.
 func (a *App) dragInProgress() bool {
 	switch a.mode {
-	case ModeMove, ModeHandle, ModeMarquee:
+	case ModeMove, ModeHandle, ModeMarquee, ModeAIBox:
 		return true
 	}
 	return false
@@ -873,6 +904,14 @@ func (a *App) cancelGesture() bool {
 		return true
 	case ModeZoomClick:
 		// The click was cancelled before it zoomed anything.
+		a.mode = ModeIdle
+		return true
+	case ModeAIBox:
+		// The press is cancelled with the gesture: the point it collected
+		// goes back, exactly as a drag would retract it (§2).
+		if a.drag.aiPoint {
+			a.retractAIPoint()
+		}
 		a.mode = ModeIdle
 		return true
 	case ModePan:

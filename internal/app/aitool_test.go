@@ -49,7 +49,7 @@ func aiTestClient() *sam2.Client {
 func aiTestApp() *App {
 	a := newTestApp()
 	a.sam = aiTestClient()
-	a.aiPredict = func(img *ImageInfo, pts []Point) ([]float32, int, int, error) {
+	a.aiPredict = func(img *ImageInfo, pts []Point, labels []int32) ([]float32, int, int, error) {
 		return aiTestMask(8, 6, 2, 1, 5, 4), 8, 6, nil
 	}
 	return a
@@ -176,7 +176,8 @@ func TestAIToolStripButton(t *testing.T) {
 		t.Errorf("两种模式的图标是同一个 SVG")
 	}
 	// The tooltip is state-aware: a runtime-less app announces the download
-	// the first press will ask about; a ready app names the output shape.
+	// the first press will ask about; a ready app names the gestures and the
+	// output shape.
 	if got, want := aiToolTip(&zero), locales.ToolStripAI()+" · "+locales.AiDownloadTip(); got != want {
 		t.Errorf("无运行时的 Tooltip = %q，期望 %q", got, want)
 	}
@@ -185,10 +186,13 @@ func TestAIToolStripButton(t *testing.T) {
 		a.aiRectMode = rect
 		return a
 	}
-	if got, want := aiToolTip(ready(false)), locales.ToolStripAI()+" · "+locales.PropsKindPolygon(); got != want {
+	tip := func(shape string) string {
+		return locales.ToolStripAI() + " · " + locales.AiGestureTip() + " · " + shape
+	}
+	if got, want := aiToolTip(ready(false)), tip(locales.PropsKindPolygon()); got != want {
 		t.Errorf("多边形模式的 Tooltip = %q，期望 %q", got, want)
 	}
-	if got, want := aiToolTip(ready(true)), locales.ToolStripAI()+" · "+locales.PropsKindRect(); got != want {
+	if got, want := aiToolTip(ready(true)), tip(locales.PropsKindRect()); got != want {
 		t.Errorf("矩形模式的 Tooltip = %q，期望 %q", got, want)
 	}
 }
@@ -437,6 +441,200 @@ func clickAt(a *App, p Point, clicks int) {
 	a.handleCanvasInput(ui.Element{}, polyUp(a, p))
 }
 
+// dragAI presses at from and releases at to: the AI tool's box gesture. The
+// move between the two carries the pointer past the click slop, the way a
+// press-drag does (docs/phase7-design.md §2).
+func dragAI(a *App, from, to Point) {
+	a.handleCanvasInput(ui.Element{}, polyDown(a, from, 1, 0))
+	a.handleCanvasInput(ui.Element{}, polyMove(a, to, 0))
+	a.handleCanvasInput(ui.Element{}, polyUp(a, to))
+}
+
+// TestAIBoxDragRuns: a press-drag of the AI tool is a box prompt — the run's
+// predictor receives the two corners with SAM2's box labels (2 and 3), the
+// press's own point collection is retracted, and the released box runs the
+// inference right away (docs/phase7-design.md §2, §3).
+func TestAIBoxDragRuns(t *testing.T) {
+	a := aiTestApp()
+	var gotPts []Point
+	var gotLabels []int32
+	a.aiPredict = func(img *ImageInfo, pts []Point, labels []int32) ([]float32, int, int, error) {
+		gotPts, gotLabels = pts, labels
+		return aiTestMask(8, 6, 2, 1, 5, 4), 8, 6, nil
+	}
+	if !keyWith(a, ui.KeyS, 0) || a.tool != ToolAI {
+		t.Fatalf("S 后 tool = %v，期望 ToolAI", a.tool)
+	}
+
+	dragAI(a, Point{X: 300, Y: 200}, Point{X: 500, Y: 400})
+	if len(gotPts) != 2 || len(gotLabels) != 2 {
+		t.Fatalf("框提示的 prompt = %v/%v，期望两个角点", gotPts, gotLabels)
+	}
+	if !nearly(gotPts[0].X, 300, 1e-9) || !nearly(gotPts[0].Y, 200, 1e-9) ||
+		!nearly(gotPts[1].X, 500, 1e-9) || !nearly(gotPts[1].Y, 400, 1e-9) {
+		t.Errorf("框角点 = %v，期望 (300,200)-(500,400)", gotPts)
+	}
+	if gotLabels[0] != 2 || gotLabels[1] != 3 {
+		t.Errorf("框标签 = %v，期望 [2 3]", gotLabels)
+	}
+	got := anns(a)
+	if len(got) != 1 {
+		t.Fatalf("框推理后 %d 条标注，期望 1 条（状态栏 %q）", len(got), a.lastStatus)
+	}
+	if !isPoly(&got[0]) {
+		t.Fatalf("多边形模式产生了 %q 标注，期望 KindPoly", got[0].Kind)
+	}
+	// The synthetic mask's block maps to the box (250,150)..(550,450).
+	if !nearly(got[0].CX, 400, 1e-9) || !nearly(got[0].CY, 300, 1e-9) ||
+		!nearly(got[0].W, 300, 1e-9) || !nearly(got[0].H, 300, 1e-9) {
+		t.Errorf("多边形外框 = (%v,%v,%v,%v)，期望 (400,300,300,300)", got[0].CX, got[0].CY, got[0].W, got[0].H)
+	}
+	if len(a.aiPoints) != 0 {
+		t.Errorf("框推理后 aiPoints = %v，期望清空", a.aiPoints)
+	}
+	if want := locales.StatusAIDone(locales.PropsKindPolygon()); a.lastStatus != want {
+		t.Errorf("状态栏 = %q，期望 %q", a.lastStatus, want)
+	}
+	// The press's point was retracted: exactly the create and the clear sit on
+	// the undo stack — no stray add-point.
+	if n := len(a.undoStack); n != 2 {
+		t.Errorf("框推理后 undo 栈 = %d 条，期望 2 条（创建+清点）", n)
+	}
+
+	// A reverse drag normalizes to the same top-left/bottom-right pair with
+	// the labels in SAM2's order.
+	dragAI(a, Point{X: 500, Y: 400}, Point{X: 300, Y: 200})
+	if len(gotPts) != 2 || !nearly(gotPts[0].X, 300, 1e-9) || !nearly(gotPts[0].Y, 200, 1e-9) ||
+		!nearly(gotPts[1].X, 500, 1e-9) || !nearly(gotPts[1].Y, 400, 1e-9) ||
+		gotLabels[0] != 2 || gotLabels[1] != 3 {
+		t.Errorf("反向拖拽的 prompt = %v/%v，期望同样的 (300,200)-(500,400) 与 [2 3]", gotPts, gotLabels)
+	}
+}
+
+// TestAIBoxDragOverridesPoints: points collected before a box drag are not
+// the prompt — the box is. The generation spends them as it always does, and
+// walking the undo stack back restores exactly the two clicked points, never
+// the one the drag's own press retracted (§2).
+func TestAIBoxDragOverridesPoints(t *testing.T) {
+	a := aiTestApp()
+	var gotLabels []int32
+	a.aiPredict = func(img *ImageInfo, pts []Point, labels []int32) ([]float32, int, int, error) {
+		gotLabels = labels
+		return aiTestMask(8, 6, 2, 1, 5, 4), 8, 6, nil
+	}
+	keyWith(a, ui.KeyS, 0)
+	clickAt(a, Point{X: 400, Y: 300}, 1)
+	clickAt(a, Point{X: 420, Y: 310}, 1)
+	if len(a.aiPoints) != 2 {
+		t.Fatalf("拖拽前 aiPoints = %v，期望 2 个点", a.aiPoints)
+	}
+
+	dragAI(a, Point{X: 300, Y: 200}, Point{X: 500, Y: 400})
+	if len(gotLabels) != 2 || gotLabels[0] != 2 || gotLabels[1] != 3 {
+		t.Fatalf("框没有覆盖点：labels = %v，期望框的 [2 3]", gotLabels)
+	}
+	if len(a.aiPoints) != 0 {
+		t.Errorf("框推理后 aiPoints = %v，期望清空", a.aiPoints)
+	}
+	if len(anns(a)) != 1 {
+		t.Fatalf("框推理后 %d 条标注，期望 1 条", len(anns(a)))
+	}
+	a.undo() // the generation's clear: the spent points come back
+	if len(a.aiPoints) != 2 || !nearly(a.aiPoints[0].X, 400, 1e-9) || !nearly(a.aiPoints[1].X, 420, 1e-9) {
+		t.Errorf("撤销清点后 aiPoints = %v，期望原先两个点（拖拽 retract 的不回来）", a.aiPoints)
+	}
+	a.undo() // the create
+	if len(anns(a)) != 0 {
+		t.Errorf("撤销创建后 %d 条标注，期望 0", len(anns(a)))
+	}
+	a.undo()
+	a.undo()
+	if len(a.aiPoints) != 0 {
+		t.Errorf("全部撤销后 aiPoints = %v，期望空", a.aiPoints)
+	}
+}
+
+// TestAIBoxDragBelowSlop: a press that moved less than the click slop is
+// still a click — the collected point stays and nothing is inferred (§2).
+func TestAIBoxDragBelowSlop(t *testing.T) {
+	a := aiTestApp()
+	calls := 0
+	a.aiPredict = func(img *ImageInfo, pts []Point, labels []int32) ([]float32, int, int, error) {
+		calls++
+		return aiTestMask(8, 6, 2, 1, 5, 4), 8, 6, nil
+	}
+	keyWith(a, ui.KeyS, 0)
+	d := 2 / safeZoom(a.zoom)
+	a.handleCanvasInput(ui.Element{}, polyDown(a, Point{X: 400, Y: 300}, 1, 0))
+	a.handleCanvasInput(ui.Element{}, polyMove(a, Point{X: 400 + d, Y: 300}, 0))
+	a.handleCanvasInput(ui.Element{}, polyUp(a, Point{X: 400 + d, Y: 300}))
+	if calls != 0 {
+		t.Errorf("slop 内松开后推理了 %d 次，期望 0", calls)
+	}
+	if len(a.aiPoints) != 1 || !nearly(a.aiPoints[0].X, 400, 1e-9) || !nearly(a.aiPoints[0].Y, 300, 1e-9) {
+		t.Errorf("slop 内松开后 aiPoints = %v，期望按下处一个点", a.aiPoints)
+	}
+	if len(anns(a)) != 0 {
+		t.Errorf("slop 内松开后产生了 %d 条标注，期望 0", len(anns(a)))
+	}
+}
+
+// TestAIBoxDragNeedsCategory: with an empty category list a box drag is
+// refused exactly like a click — nothing is collected and nothing runs (§3).
+func TestAIBoxDragNeedsCategory(t *testing.T) {
+	a := aiTestApp()
+	a.categories = nil
+	calls := 0
+	a.aiPredict = func(img *ImageInfo, pts []Point, labels []int32) ([]float32, int, int, error) {
+		calls++
+		return aiTestMask(8, 6, 2, 1, 5, 4), 8, 6, nil
+	}
+	keyWith(a, ui.KeyS, 0)
+	dragAI(a, Point{X: 300, Y: 200}, Point{X: 500, Y: 400})
+	if calls != 0 {
+		t.Errorf("空类别表下推理了 %d 次，期望 0", calls)
+	}
+	if len(a.aiPoints) != 0 {
+		t.Errorf("空类别表下收集了 %v，期望空", a.aiPoints)
+	}
+	if len(anns(a)) != 0 {
+		t.Errorf("空类别表下产生了 %d 条标注，期望 0", len(anns(a)))
+	}
+	if a.lastStatus != locales.StatusNoCategories() {
+		t.Errorf("状态栏 = %q，期望 %q", a.lastStatus, locales.StatusNoCategories())
+	}
+}
+
+// TestAIBoxDragEscCancels: Escape mid-drag cancels the gesture alone — the
+// press's point is retracted with it, nothing runs, and a second Escape has
+// nothing left to drop (§2).
+func TestAIBoxDragEscCancels(t *testing.T) {
+	a := aiTestApp()
+	calls := 0
+	a.aiPredict = func(img *ImageInfo, pts []Point, labels []int32) ([]float32, int, int, error) {
+		calls++
+		return aiTestMask(8, 6, 2, 1, 5, 4), 8, 6, nil
+	}
+	keyWith(a, ui.KeyS, 0)
+	a.handleCanvasInput(ui.Element{}, polyDown(a, Point{X: 300, Y: 200}, 1, 0))
+	a.handleCanvasInput(ui.Element{}, polyMove(a, Point{X: 500, Y: 400}, 0))
+	if !keyWith(a, ui.KeyEscape, 0) {
+		t.Error("拖拽中 Esc 未被处理")
+	}
+	if calls != 0 {
+		t.Errorf("Esc 后推理了 %d 次，期望 0", calls)
+	}
+	if len(a.aiPoints) != 0 {
+		t.Errorf("Esc 后 aiPoints = %v，期望按下的点被一并收回", a.aiPoints)
+	}
+	if n := len(a.undoStack); n != 0 {
+		t.Errorf("Esc 后 undo 栈 = %d 条，期望 0", n)
+	}
+	if keyWith(a, ui.KeyEscape, 0) {
+		t.Error("第二次 Esc 不应再被处理")
+	}
+}
+
 // TestAICollectUndo: every collected point is its own undo step; undoing
 // peels them off one by one, redoing puts them back, and collecting alone
 // never marks the document dirty (docs/phase7-design.md §2).
@@ -648,7 +846,7 @@ func TestAIFailureReported(t *testing.T) {
 	a := aiTestApp()
 	a.setTool(ToolAI)
 
-	a.aiPredict = func(img *ImageInfo, pts []Point) ([]float32, int, int, error) {
+	a.aiPredict = func(img *ImageInfo, pts []Point, labels []int32) ([]float32, int, int, error) {
 		return nil, 0, 0, errors.New("boom")
 	}
 	clickAt(a, Point{X: 10, Y: 10}, 1)
@@ -661,7 +859,7 @@ func TestAIFailureReported(t *testing.T) {
 	}
 
 	// An all-zero mask is "nothing found", not a failure.
-	a.aiPredict = func(img *ImageInfo, pts []Point) ([]float32, int, int, error) {
+	a.aiPredict = func(img *ImageInfo, pts []Point, labels []int32) ([]float32, int, int, error) {
 		return make([]float32, 8*6), 8, 6, nil
 	}
 	clickAt(a, Point{X: 20, Y: 20}, 1)
@@ -1086,7 +1284,7 @@ func TestAIPrefetchThenInference(t *testing.T) {
 	// encodes its own.
 	a := aiTestApp()
 	var seen []string
-	a.aiPredict = func(img *ImageInfo, pts []Point) ([]float32, int, int, error) {
+	a.aiPredict = func(img *ImageInfo, pts []Point, labels []int32) ([]float32, int, int, error) {
 		seen = append(seen, a.lastStatus)
 		return aiTestMask(8, 6, 2, 1, 5, 4), 8, 6, nil
 	}
@@ -1113,7 +1311,7 @@ func TestAIPrefetchThenInference(t *testing.T) {
 	}
 	var decodes int
 	var status string
-	b.aiPredict = func(img *ImageInfo, pts []Point) ([]float32, int, int, error) {
+	b.aiPredict = func(img *ImageInfo, pts []Point, labels []int32) ([]float32, int, int, error) {
 		decodes++
 		status = b.lastStatus
 		return aiTestMask(8, 6, 2, 1, 5, 4), 8, 6, nil

@@ -12,11 +12,13 @@ import (
 )
 
 // The AI assist (docs/phase7-design.md): the 智能标注 tool collects foreground
-// points on the canvas, a double-click runs SAM2 over them, and the resulting
-// mask becomes an ordinary annotation — its traced outline, or its bounding box
-// in the tool's other mode. The whole pipeline is §3 of the contract; the tool
-// only exists when the native library was detected at startup, so a machine
-// without it keeps the seven-button strip and notices nothing (§2, §4).
+// points on the canvas — one per click, or a box prompt per press-drag, which
+// overrides the points and runs right away — a double-click runs SAM2 over the
+// collected points, and the resulting mask becomes an ordinary annotation —
+// its traced outline, or its bounding box in the tool's other mode. The whole
+// pipeline is §3 of the contract; the tool only exists when the native library
+// was detected at startup, so a machine without it keeps the seven-button
+// strip and notices nothing (§2, §4).
 //
 // The first collected point starts encoding the image right away, in the
 // background (§6): by the time the user double-clicks, the heavy half of the work
@@ -43,9 +45,11 @@ const (
 var errAINoMask = errors.New("ai: the mask has no foreground")
 
 // aiPredict is the injectable half of the pipeline: it runs one inference and
-// returns the mask its prompt produced. A nil field means the real client
-// (aiInferSAM2) answers; tests replace it so no DLL is needed (§8).
-type aiPredictFunc func(img *ImageInfo, pts []Point) (mask []float32, mw, mh int, err error)
+// returns the mask its prompt produced. pts and labels are the SAM2 prompt —
+// one positive point per label 1, or a box as its two corners labeled 2 and
+// 3 (§3). A nil field means the real client (aiInferSAM2) answers; tests
+// replace it so no DLL is needed (§8).
+type aiPredictFunc func(img *ImageInfo, pts []Point, labels []int32) (mask []float32, mw, mh int, err error)
 
 // aiEncodeFunc is the injectable encoder: it turns one image into the embedding
 // the decoder prompts against. A nil field means the real client encodes
@@ -97,6 +101,48 @@ func (a *App) aiClick(p Point, clicks int) {
 		// the embedding waiting (§6).
 		a.aiEncodeAhead()
 	}
+}
+
+// aiPrompt copies the prompt a run asks the model about (§3): a committed box
+// overrides the collected points — SAM2 reads its two corners as the label 2
+// and 3 pair — and without one every collected point is a positive prompt.
+// The copies are what the worker gets; the App fields move on underneath it.
+func (a *App) aiPrompt() (pts []Point, labels []int32) {
+	if a.aiBoxSet {
+		return []Point{a.aiBox[0], a.aiBox[1]}, []int32{2, 3}
+	}
+	pts = append([]Point(nil), a.aiPoints...)
+	labels = make([]int32, len(pts))
+	for i := range labels {
+		labels[i] = 1
+	}
+	return pts, labels
+}
+
+// aiBoxDragged turns an AI press that traveled past the click slop into a box
+// prompt (docs/phase7-design.md §2): the point the press collected on its way
+// down is retracted, so the gesture is exactly one prompt; the box overrides
+// any points collected before it; and releasing it runs the inference right
+// away — one gesture, one mask.
+func (a *App) aiBoxDragged(end Point) {
+	if a.drag.aiPoint {
+		a.retractAIPoint()
+	}
+	if len(a.categories) == 0 {
+		// The same block aiClick has: an annotation needs a category (§3).
+		a.lastStatus = locales.StatusNoCategories()
+		return
+	}
+	a.aiBox = [2]Point{
+		{X: min(a.drag.start.X, end.X), Y: min(a.drag.start.Y, end.Y)},
+		{X: max(a.drag.start.X, end.X), Y: max(a.drag.start.Y, end.Y)},
+	}
+	a.aiBoxSet = true
+	// aiGenerate snapshots the prompt synchronously; the fields are scratch
+	// for that snapshot and clear with the gesture, whether the run started
+	// or the busy guard sent nothing.
+	a.aiGenerate()
+	a.aiBox, a.aiBoxSet = [2]Point{}, false
 }
 
 // aiDropPoints forgets the collected points and invalidates every inference
@@ -255,12 +301,13 @@ func (a *App) aiAdoptEmbedding(emb sam2.Embedding, imgIndex int) {
 	a.aiEmbFor = imgIndex
 }
 
-// aiGenerate turns the collected points into an annotation (§3). The encoder and
-// the decoder run off the main thread and hand their result back through
-// win.Update (design rule 2); without a window there is no thread to hand it to,
-// so the same work runs inline, as exportStart does.
+// aiGenerate turns the collected prompt — points, or the box that overrides
+// them — into an annotation (§3). The encoder and the decoder run off the main
+// thread and hand their result back through win.Update (design rule 2);
+// without a window there is no thread to hand it to, so the same work runs
+// inline, as exportStart does.
 func (a *App) aiGenerate() {
-	if a.aiBusy || len(a.aiPoints) == 0 || !a.aiReady() {
+	if a.aiBusy || !a.aiReady() || (len(a.aiPoints) == 0 && !a.aiBoxSet) {
 		return
 	}
 	img := a.curImage()
@@ -278,7 +325,7 @@ func (a *App) aiGenerate() {
 	// matters when it lands.
 	info := *img
 	imgIndex := a.loaded
-	pts := append([]Point(nil), a.aiPoints...)
+	pts, labels := a.aiPrompt()
 	cat, id := a.curCat, newAnnID()
 	w, h := float64(info.Width), float64(info.Height)
 
@@ -296,11 +343,11 @@ func (a *App) aiGenerate() {
 	// runs (aiReleaseEmbedding defers only the native release, not the flag).
 	cached, cachedFor := a.aiEmb, a.aiEmbFor
 	if win == nil {
-		a.aiFinish(a.aiInfer(&info, imgIndex, pts, cached, cachedFor), gen, imgIndex, cat, id, w, h)
+		a.aiFinish(a.aiInfer(&info, imgIndex, pts, labels, cached, cachedFor), gen, imgIndex, cat, id, w, h)
 		return
 	}
 	go func() {
-		res := a.aiInfer(&info, imgIndex, pts, cached, cachedFor)
+		res := a.aiInfer(&info, imgIndex, pts, labels, cached, cachedFor)
 		win.Update(func() { a.aiFinish(res, gen, imgIndex, cat, id, w, h) })
 	}()
 }
@@ -309,9 +356,9 @@ func (a *App) aiGenerate() {
 // otherwise the real client over the cached embedding handed in. It never reads
 // or writes App state — the embedding cache is adopted and released by aiFinish
 // alone, so a worker and the main thread never share a variable (design rule 2).
-func (a *App) aiInfer(img *ImageInfo, imgIndex int, pts []Point, cached sam2.Embedding, cachedFor int) aiRun {
+func (a *App) aiInfer(img *ImageInfo, imgIndex int, pts []Point, labels []int32, cached sam2.Embedding, cachedFor int) aiRun {
 	if a.aiPredict != nil {
-		mask, mw, mh, err := a.aiPredict(img, pts)
+		mask, mw, mh, err := a.aiPredict(img, pts, labels)
 		return aiRun{mask: mask, mw: mw, mh: mh, err: err}
 	}
 	if a.sam == nil {
@@ -333,10 +380,6 @@ func (a *App) aiInfer(img *ImageInfo, imgIndex int, pts []Point, cached sam2.Emb
 	flat := make([]float32, 0, 2*len(pts))
 	for _, p := range pts {
 		flat = append(flat, float32(p.X), float32(p.Y))
-	}
-	labels := make([]int32, len(pts))
-	for i := range labels {
-		labels[i] = 1 // every collected point is a foreground point (§3)
 	}
 	res, err := a.sam.Decode(emb, flat, labels)
 	if err != nil {

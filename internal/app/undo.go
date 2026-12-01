@@ -114,6 +114,20 @@ func cmdAIClearPoints(a *App, spent []Point) Command {
 	}
 }
 
+// retractAIPoint removes the point the current AI press just collected, when
+// the press became a box drag or Escape cancelled the gesture: the press's add
+// command sits at the top of the undo stack, exactly where pushAI put it, and
+// nothing can have been pushed over it inside one press. The redo side stays
+// empty — the push that is popped cleared it — so no undone state is lost.
+func (a *App) retractAIPoint() {
+	if n := len(a.undoStack); n > 0 && a.undoStack[n-1].Name == cmdNameAIAddPoint {
+		a.undoStack = a.undoStack[:n-1]
+	}
+	if n := len(a.aiPoints); n > 0 {
+		a.aiPoints = a.aiPoints[:n-1]
+	}
+}
+
 // dropAIPointCmds retracts the point commands of an abandoned collection:
 // while collecting, the point commands sit in one uninterrupted run at the
 // top of the undo stack (every push clears the redo stack), so dropping that

@@ -313,6 +313,11 @@ const (
 	// travel zooms around the press point, a press that moved is a drag this
 	// phase leaves undefined (docs/phase6-design.md §3).
 	ModeZoomClick
+	// ModeAIBox arms one press of the AI tool: released without travel it stays
+	// the point the press collected, dragged past the click slop it becomes a
+	// box prompt that overrides the collected points
+	// (docs/phase7-design.md §2).
+	ModeAIBox
 )
 
 // Tool is the tool the strip selects, one at a time (docs/phase6-design.md §1):
@@ -372,6 +377,10 @@ type dragState struct {
 	// double-click: released without dragging, it opens the properties dialog
 	// instead of moving anything (§5.1).
 	clickProps bool
+	// aiPoint marks an AI-tool press that collected a foreground point on its
+	// way down: the press becoming a box drag or an Escape retracts that point,
+	// so the gesture is exactly one prompt (docs/phase7-design.md §2).
+	aiPoint bool
 }
 
 // annSnapshot is one annotation's pre-drag state, as a group move restores and

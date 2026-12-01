@@ -379,6 +379,8 @@ func (a *App) annLayer(p *ui.Painter, r ui.Rect) {
 		a.drawPolyDraft(p, v)
 	case ModeMarquee:
 		a.drawMarquee(p, v)
+	case ModeAIBox:
+		a.drawAIBox(p, v)
 	}
 	a.drawAIPoints(p)
 	a.drawHandles(p)
@@ -391,14 +393,20 @@ func (a *App) annLayer(p *ui.Painter, r ui.Rect) {
 // without a sampling image it falls back to the theme accent. Constant size
 // on screen, like the handles, so the marks stay readable at any zoom. It is
 // a per-point cost inside the canvas's single Draw callback
-// (docs/phase7-design.md §7).
+// (docs/phase7-design.md §7). While a press is arming a box drag, the point
+// the press just collected is hidden: the box replaces it, and a cross at
+// the drag's corner would promise a point the prompt will not use.
 func (a *App) drawAIPoints(p *ui.Painter) {
-	if len(a.aiPoints) == 0 {
+	n := len(a.aiPoints)
+	if a.mode == ModeAIBox && a.drag.aiPoint {
+		n--
+	}
+	if n <= 0 {
 		return
 	}
 	accent := p.Theme().Accent
 	z := safeZoom(a.zoom)
-	for _, q := range a.aiPoints {
+	for _, q := range a.aiPoints[:n] {
 		x, y := float32(a.panX+q.X*z), float32(a.panY+q.Y*z)
 		ink := a.aiPointInk(q, accent)
 		hor := [2][2]float32{{x - aiCrossDIP, y}, {x + aiCrossDIP, y}}
@@ -406,6 +414,24 @@ func (a *App) drawAIPoints(p *ui.Painter) {
 		p.StrokePolyline(hor[:], annStrokeDIP, ink)
 		p.StrokePolyline(ver[:], annStrokeDIP, ink)
 	}
+}
+
+// drawAIBox renders the AI tool's box-prompt rubber band in canvas-local DIP:
+// one translucent accent box from the press to the pointer, painted inside
+// the same Draw callback as the annotations and clipped with them
+// (docs/phase7-design.md §2, §7).
+func (a *App) drawAIBox(p *ui.Painter, v *viewport) {
+	if !a.hasHover {
+		return
+	}
+	x0 := float32(v.pan.X + a.drag.start.X*v.zoom)
+	y0 := float32(v.pan.Y + a.drag.start.Y*v.zoom)
+	x1 := float32(v.pan.X + a.hover.X*v.zoom)
+	y1 := float32(v.pan.Y + a.hover.Y*v.zoom)
+	r := ui.Rect{X: min(x0, x1), Y: min(y0, y1), W: max(x0, x1) - min(x0, x1), H: max(y0, y1) - min(y0, y1)}
+	accent := p.Theme().Accent
+	p.Fill(r, ui.RGBA(accent.R, accent.G, accent.B, 0.12), 0)
+	p.Stroke(r, accent, 0, 1)
 }
 
 // aiPointInk is the cross color for one collected point: the inverse of the

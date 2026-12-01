@@ -133,7 +133,9 @@ type App struct {
 	// the single inference in flight, and aiGen the generation counter that lets a
 	// result recognize it arrived too late. aiEmb is the encoder embedding cached
 	// for images[aiEmbFor] (-1 = none): it is released when the image, the folder
-	// or the app goes away.
+	// or the app goes away. aiBox/aiBoxSet are the press-drag box prompt in
+	// flight: scratch between the drag's release and aiGenerate's snapshot, never
+	// outliving the gesture.
 	sam *sam2.Client
 	// First-run runtime acquisition (aidl.go): aiBootState renders the consent
 	// or progress modal, aiBootGen discards stale download results, aiDL is
@@ -147,6 +149,8 @@ type App struct {
 	aiDownloadModel func(ctx context.Context, dir string, cb func(sam2.ModelProgress)) error
 	aiRectMode bool
 	aiPoints   []Point
+	aiBox      [2]Point
+	aiBoxSet   bool
 	aiBusy     bool
 	aiGen      uint64
 	aiEmb      sam2.Embedding
