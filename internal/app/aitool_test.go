@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -1331,5 +1332,37 @@ func TestAIPrefetchThenInference(t *testing.T) {
 	}
 	if b.aiEmbFor != b.loaded {
 		t.Errorf("推理后 aiEmbFor = %d，期望缓存仍在（%d）", b.aiEmbFor, b.loaded)
+	}
+}
+
+// TestAICloseSkipsNativeTeardownWhileBusy: closing the app with an inference
+// or a prefetch encode still inside the DLL must not release the cached
+// embedding or close the native client underneath it — that is a
+// use-after-free that takes the process down. The window is already closing,
+// so the native memory is left for process exit to reclaim. An idle app
+// closes the client in the orderly order instead. Available reports "client
+// is closed" after Close and a plain load error for a live client, so it
+// tells the two apart without a real DLL.
+func TestAICloseSkipsNativeTeardownWhileBusy(t *testing.T) {
+	closed := func(c *sam2.Client) bool {
+		err := c.Available()
+		return err != nil && strings.Contains(err.Error(), "client is closed")
+	}
+
+	for _, tc := range []struct {
+		name      string
+		markBusy  func(*App)
+		wantClose bool
+	}{
+		{"推理在途", func(a *App) { a.aiBusy = true }, false},
+		{"预编码在途", func(a *App) { a.aiEncBusy = true }, false},
+		{"空闲", func(a *App) {}, true},
+	} {
+		a := aiTestApp()
+		tc.markBusy(a)
+		a.Close()
+		if got := closed(a.sam); got != tc.wantClose {
+			t.Errorf("%s：Close 后客户端已关闭 = %v，期望 %v", tc.name, got, tc.wantClose)
+		}
 	}
 }

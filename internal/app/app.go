@@ -654,11 +654,18 @@ func (a *App) Close() {
 	}
 	_ = a.save()
 	a.closeStore()
-	// The AI assist goes with the app: the collected points, the cached embedding
-	// and then the native client, in that order — an embedding has to be released
-	// before the client it came from closes (docs/phase7-design.md §6).
+	// The AI assist goes with the app: the collected points, the cached
+	// embedding and then the native client, in that order — an embedding has
+	// to be released before the client it came from closes
+	// (docs/phase7-design.md §6). A worker still inside the DLL is the
+	// exception: releasing the embedding or shutting the client down
+	// underneath an in-flight encode/decode is a use-after-free that takes
+	// the process down, and the window is already closing — the native
+	// memory is left for process exit to reclaim instead.
 	a.aiDropPoints()
-	a.aiBusy = false
+	if a.aiBusy || a.aiEncBusy {
+		return
+	}
 	a.aiReleaseEmbedding()
 	if a.sam != nil {
 		a.sam.Close()
