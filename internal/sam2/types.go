@@ -7,8 +7,8 @@
 //
 // The package is implemented twice, behind the same API: sam2.go is the
 // Windows binding (syscall.NewLazyDLL has no other-platform counterpart), and
-// sam2_stub.go stands in everywhere else so the app still builds for the web
-// (WASM) target. Off Windows Detect reports false, which hides the AI assist
+// sam2_stub.go stands in everywhere else so the app still builds off Windows.
+// Off Windows Detect reports false, which hides the AI assist
 // exactly as a missing DLL does (docs/phase7-design.md §1, §4).
 package sam2
 

@@ -4,10 +4,10 @@
 
 ## 技术栈与版本
 
-- Go 1.27.2+，`github.com/egoist/mygo` **锁定 v0.10.0**（pre-1.0 框架，升级作为独立任务评估，不要盲目 `go get -u`）
+- Go 1.27.2+，`github.com/egoist/mygo` **锁定 v0.11.0**（pre-1.0 框架，升级作为独立任务评估，不要盲目 `go get -u`）
 - 存储：SQLite 工作库 `<图片根>/mylabel.db`（`internal/store`，`modernc.org/sqlite` 纯 Go 无 cgo，WAL）。遗留 `mylabel.annotations.json` 只作交换格式："导出 JSON"按钮 + 打开目录时一次性自动迁移（不删旧文件）
 - 图片导入：`internal/imaging`（递归扫描 → JPEG EXIF 物理转正 → 尺寸 → sha256）；尺寸探测用 `image.DecodeConfig`（已注册 jpeg/png/gif + `golang.org/x/image` webp/bmp）
-- mygo 框架源码与中文文档：`C:\Users\admin\go\pkg\mod\github.com\egoist\mygo@v0.10.0`（`docs-zh/ui/*.md`、`examples/`）——遇到 API 问题先查这里，不要猜
+- mygo 框架源码与中文文档：`C:\Users\admin\go\pkg\mod\github.com\egoist\mygo@v0.11.0`（`docs-zh/ui/*.md`、`examples/`）——遇到 API 问题先查这里，不要猜
 
 ## 常用命令
 
@@ -20,7 +20,6 @@ go test ./... -count=1    # 全部测试（必须全绿）
 go tool mygo i18n check   # 消息目录检查（必须零 error，目标零 warning）
 go test -bench=Benchmark -run='^$' ./internal/app/   # 绘制性能
 GOFLAGS="-tags=mygo_nowebview" go tool mygo build    # 出 Windows exe + NSIS 安装包 → dist/windows-amd64/
-go tool mygo build -platform web                     # WASM 浏览器版 → dist/web/
 go run ./cmd/genimg -dir ./testdata/imgs -n 500      # 生成测试图片（-big 出 8192/10000 大图）
 ```
 
@@ -63,7 +62,7 @@ internal/app/           全部应用代码（单包）
   close.go              ConfirmClose 关闭守卫（保存失败才弹三选；无窗口直接返回 save 结果）
   drop.go               拖文件/文件夹进窗口打开
 internal/maskgeom/      mask 几何纯函数：BBox / LargestComponent（4 连通）/ TraceContour（Moore，Jacob 停止准则）/ Simplify（Douglas-Peucker），坐标为 mask 网格像素
-internal/sam2/          sam2_ncnn.dll 的纯 Go FFI 客户端（`//go:build windows`，syscall.NewLazyDLL，CGO_ENABLED=0）；types.go 放共用类型、sam2_stub.go（`//go:build !windows`）提供同签名桩（Detect 恒 false），故 `-platform web` 也能编
+internal/sam2/          sam2_ncnn.dll 的纯 Go FFI 客户端（`//go:build windows`，syscall.NewLazyDLL，CGO_ENABLED=0）；types.go 放共用类型、sam2_stub.go（`//go:build !windows`）提供同签名桩（Detect 恒 false），非 Windows 桌面平台也能编
 internal/store/         SQLite 仓储（categories/images/annotations 三表，schema v4 含 attrs，非并发安全，只在主线程用）；标注顺序 = Anns 切片序（= 绘制序），LoadImages 用 ORDER BY rowid 读、ReplaceAnns 按切片序插入，故保存/重开保持顺序（改这两处会破坏 z 序）
 internal/imaging/       递归扫描 + JPEG EXIF 物理转正 + 尺寸 + sha256
 internal/ir/            IR 交换模型（bbox/polygon(rings)/rotated_bbox + attributes）、Validate/Normalize、project.json + ir/*.json 读写
@@ -107,7 +106,7 @@ docs/phase7-design.md   阶段 7（SAM2 智能标注辅助）契约
 
 ## 测试约定
 
-- `ui.Tester` 有线程泄漏（mygo issue #1902）：**一个测试函数只建一个 Tester，禁止 time.Sleep，动画用 `tt.Advance`**。
+- `ui.Tester` 的线程/字体泄漏（mygo issue #1902）已在 v0.11.0 修复，一个测试函数可以建多个 Tester；**禁止 time.Sleep，动画用 `tt.Advance`**（Tester 时钟只有 Advance 才走）。
 - 建 Tester 的 App 若打开了目录（`openDir`），用 `t.Cleanup(a.Close)` 释放 SQLite，否则 Windows 上 `t.TempDir` 清理会因句柄未释放失败。
 - 关闭守卫用无窗口路径测（`App.win == nil` 时 `ConfirmClose` 不弹窗，直接返回 `save() == nil`）。
 - 坐标/绘制正确性用像素级断言（`tt.Image()` + 标记图），几何纯函数用往返误差断言（<1e-9）。
